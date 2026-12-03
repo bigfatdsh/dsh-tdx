@@ -1,0 +1,55 @@
+{
+  "name": "dsh-tdx",
+  "version": "0.16.0",
+  "private": true,
+  "type": "module",
+  "description": "通达信（TDX）一体化插件：原生 7709 行情、K 线、财报与研究、安全板块编辑、UI 控制、交付前自检，并内置「通达信研究官」Agent 预设（单 bundle、双入口）。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "tongdaxin",
+    "tdx",
+    "stock",
+    "finance",
+    "agent-preset"
+  ],
+  "license": "MIT",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./policy": "./policy.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "policy.js",
+    "lib",
+    "scripts",
+    "locale",
+    "test",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "test": "node test/unit.mjs",
+    "selfcheck": "node scripts/selfcheck.mjs",
+    "verify:cases": "node scripts/verify-cases.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:live": "node scripts/smoke.mjs --live --soak --range",
+    "evaluate": "node scripts/evaluate.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

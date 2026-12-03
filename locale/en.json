@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "TDX all-in-one (bridge + research preset)",
+    "description": "One bundle that ships both the native Windows TDX bridge (7709 quotes, K-lines, financials, F10/Xueqiu research, custom-block editing, UI control, mandatory pre-delivery self-check) and the TDX research-analyst Agent preset. Degrades explicitly to Eastmoney and never labels fallback data as native."
+  }
+}

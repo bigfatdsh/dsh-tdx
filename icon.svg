@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Tongdaxin bridge">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12213f"/>
+      <stop offset="1" stop-color="#0a1628"/>
+    </linearGradient>
+    <linearGradient id="bridge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e8b15a"/>
+      <stop offset="1" stop-color="#ffd98c"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+  <g stroke="#2a3d63" stroke-width="1" opacity="0.7">
+    <path d="M18 92h92M18 74h92M18 56h92M18 38h92"/>
+  </g>
+  <!-- candlesticks -->
+  <g>
+    <line x1="34" y1="40" x2="34" y2="82" stroke="#e85d68" stroke-width="3"/>
+    <rect x="29.5" y="50" width="9" height="20" rx="1.5" fill="#e85d68"/>
+    <line x1="50" y1="34" x2="50" y2="76" stroke="#35c48d" stroke-width="3"/>
+    <rect x="45.5" y="44" width="9" height="18" rx="1.5" fill="#35c48d"/>
+    <line x1="66" y1="26" x2="66" y2="70" stroke="#e85d68" stroke-width="3"/>
+    <rect x="61.5" y="35" width="9" height="24" rx="1.5" fill="#e85d68"/>
+    <line x1="82" y1="42" x2="82" y2="84" stroke="#35c48d" stroke-width="3"/>
+    <rect x="77.5" y="52" width="9" height="21" rx="1.5" fill="#35c48d"/>
+  </g>
+  <!-- bridge arc -->
+  <path d="M22 97c10-22 30-34 42-34s32 12 42 34" fill="none" stroke="url(#bridge)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M22 97h84" stroke="#e8b15a" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#ffd98c">
+    <circle cx="64" cy="49" r="3.2"/>
+    <circle cx="64" cy="97" r="3.2"/>
+  </g>
+  <path d="M64 54v38" stroke="#ffd98c" stroke-width="2" stroke-dasharray="3 5" opacity="0.9"/>
+  <text x="64" y="116" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9" fill="#8ea3c8" letter-spacing="1.5">TDX BRIDGE</text>
+</svg>

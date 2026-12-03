@@ -1,0 +1,22 @@
+# 运行时与本地数据（绝不入库）
+node_modules/
+.dsh/
+*.log
+*.tmp
+
+# 生成的图表/缓存/证据
+charts/
+cache/
+state/
+data/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 测试与覆盖率产物
+coverage/
+.nyc_output/
+test-results/
