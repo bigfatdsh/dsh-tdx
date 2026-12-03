@@ -51,5 +51,13 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bigfatdsh/dsh-tdx.git"
+  },
+  "homepage": "https://github.com/bigfatdsh/dsh-tdx#readme",
+  "bugs": {
+    "url": "https://github.com/bigfatdsh/dsh-tdx/issues"
   }
 }

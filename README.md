@@ -24,6 +24,12 @@ bundle `dsh-tdx`，但预设与工具的生命周期依旧彼此独立（工具�
 4. **自检**：`tdx_verify` 把草稿中的代码、名称、日期与关键数字同刚取得的证据核对；不一致返回 FAIL，阻止错误数字交付。
 5. **受控工作台**：`tdx-analyst` 预设把上述能力收进一个只读、无 shell、强制自检的研究员角色。
 
+## 获取
+
+```bash
+git clone https://github.com/bigfatdsh/dsh-tdx.git
+```
+
 ## 安装与升级
 
 ```text
