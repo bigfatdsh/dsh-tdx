@@ -1,6 +1,6 @@
 # dsh-tdx（通达信一体化插件）
 
-> 当前版本：**0.16.0**（升级后必须重启 DSH 才生效）
+> 当前版本：**0.17.0**（升级后必须重启 DSH 才生效）
 >
 > 适配范围：**A 股股票**（沪深主板/创业板/科创板/北交所）。指数仅用于市场环境与相对强弱，
 > 可转债、基金/ETF、B 股等非股票品种不在本插件的数据口径内。
@@ -163,6 +163,16 @@ dsh-tdx/
 | **"本地代码表"口径** | 查清 `tdx_market` 5608 与 `tdx_range` 5638 的差异**不是笔误**：前者用严格 A 股号段，后者按 `assetType==='stock'`。差的 30 个文件是 27 个债券类（沪 530/551、深 201872 国债）+ 3 个号段缺口（深 302132 创业板新号段、沪 689009 CDR、深 399300 指数副本）。现统一为 `localCodeTable()` 单一口径（5608），并显式说明未计入的 30 个文件与本地日线截止日 |
 | 工程面 | 单测 44 → **50 项**（新增 PE 标签、跨口径比较、信号裁决、回撤定窗、EMA 收敛、结果信封 6 项不变量）；`buildReport` 导出以便离线测试渲染文案 |
 
+## 0.17.0：板块文件名、银行负债与 datacenter 估值兜底
+
+| 问题 | 修复与实测 |
+|---|---|
+| 板块文件名带 `%`/`~` 等字符被判"缺失" | 文件名白名单从 `[A-Za-z0-9_()-]` 扩到 `% ~ . @ # & $ ! +`（拒绝 `..` 与路径分隔符）。实测 `60%`、`XH30~`、`A.B`、`X@1` 均能正确定位并读出成分数 |
+| 银行"总负债"取成 67.31 亿（真实 9.61 万亿） | 新增 `lib/analysis/balance.js`：`负债合计 → 总资产−总权益（东财）→ 总资产−净资产（通达信）→ 流动+长期负债（近似，显式标注）`。浦发银行实测 **总负债 9.61 万亿、资产负债率 91.91%** |
+| push2 列表被 TLS 重置 → PE/PB/市值全废、选股退化为 ROE 代理 | 新增 `lib/providers/datacenter.js` + `valuationSnapshot()`：从 datacenter-web `RPT_VALUEANALYSIS_DET` 拉全市场估值（**5,582 只、含北交所 358 只、PE 100%、市值 100%，约 1 秒**），作为列表接口失败后的第一兜底；`tdx_screen value` 恢复真实的 PE/PB/市值选股，行业榜也改由该快照聚合 |
+| 选股标签打印 `PE 3.15885604` | 标签统一 `round(…, 2)`（PB 同样处理） |
+| 诊断文案仍写"降级到原生快照" | 统一为 **「列表 → datacenter 估值快照（PE/PB/市值）→ 原生行情快照」**，`source.health` 新增 `eastmoney.valuation` 探测项，doctor 展示该能力矩阵 |
+
 ## 0.16.0：校验重构、图表对齐与契约修复（对应 0.15.0 第六轮测评）
 
 **根因**：`tdx_verify` 一直是"遇到一个错例就补一条正则"，没有"数字是什么"的模型
@@ -295,17 +305,18 @@ dsh-tdx/
 | P2 图表：标题无名称 / Y 轴刻度非整 / 末根无日期 | 标题自动补股票名；Y 轴改用 1/2/5×10ⁿ 的整数刻度；X 轴标签强制包含最后一根 |
 | 说明 | "图例恒写 MA60" 不成立：60 根时 MA60 可计算（合法），30 根时已不显示（0.5.0 起） |
 
-## 数据源能力矩阵（2026-12-01 实测）
+## 数据源能力矩阵（2026-12-04 实测）
 
 | 能力 | 端点 | 本机状态 | 不可用时的行为 |
 |---|---|---|---|
-| 全市场列表 | `push2 /api/qt/clist/get` | ❌ 连接被重置（`UND_ERR_SOCKET`；`82.push2`/`push2delay`/`push2his` 与 HTTP/HTTPS 全部一样） | `tdx_screen` 自动切原生快照；行业榜改本地聚合 |
-| 个股快照 | `push2 /api/qt/stock/get` | ✅ | — |
+| 全市场列表 | `push2 /api/qt/clist/get` | ❌ 连接被重置（`UND_ERR_SOCKET`；`82.push2`/`push2delay`/`push2his` 与 HTTP/HTTPS 全部一样） | 先切 **datacenter 估值快照**（PE/PB/市值），再退原生行情快照；行业榜改 datacenter 聚合或本地聚合 |
+| 全市场估值 | `datacenter-web RPT_VALUEANALYSIS_DET` | ✅ 5,582 只（含北交所 358），PE/市值 100%、PB 98.9%（负 PB 保留原值） | 回退原生行情快照（无 PE/PB） |
+| 个股快照 | `push2 /api/qt/stock/get` | ⚠️ 间歇可用 | 估值回退雪球 TTM（`tdx_analyze`/`tdx_verify`） |
 | 财报库 | `datacenter-web /api/data/v1/get` | ✅ | — |
 | K 线补洞 | `push2his /api/qt/stock/kline/get` | ✅ | — |
 | 原生行情 | TDX 7709 | ✅ | — |
 
-`lib/providers/health.js` 用 5 分钟 TTL 缓存探测结果：`tdx_doctor` 的 `source.health` 行输出这张矩阵；`allASnapshot`/`industryRanking` 在探测失败时立刻抛 `EM_LIST_UNAVAILABLE`，不再每次调用白跑 3 次重试。
+`lib/providers/health.js` 用 5 分钟 TTL 缓存探测结果：`tdx_doctor` 的 `source.health` 行输出这张矩阵（含 `eastmoney.valuation`）；`allASnapshot`/`industryRanking` 在列表探测失败时先用 datacenter 估值快照兜底，两者都失败才报错，不再每次调用白跑 3 次重试。
 
 配套改动（0.7.0）：
 
@@ -375,7 +386,7 @@ node test/unit.mjs              # 50 项单元测试（超时纪律 6、区间�
 - `smoke`：**4/4** 通过；`--live` 通过 `tdx_doctor`（20 项，含 `protocol.pool`）与 `tdx_quote`；`--range` 通过全市场 2020–2022 扫描。
 - `tdx_range`（本机）：5,787 个本地文件，5,050 只有效样本，读取 **65.2 MB**，**1.5–2.8 秒**完成；`livePrice` 开启时返回行按原生除权事件前复权并用实时价校准。
 - `--soak`：12 个并发报价全部返回，池排空（`inUse=0`、`queued=0`），无常驻队列。
-- 单元测试：**61/61**（超时纪律 6、区间扫描 4、数据语义 22、架构 14、口径与抽取不变量 15：PE 标签不串口径、跨口径不比较、信号裁决、回撤定窗、EMA 收敛、结果信封、num 严格化、hfq/qfq 一致、breakout 字段、年月/括注不误判、区间收益不误判、亏损 PE 封顶、claims 单位/区间/全角、日期与同比分类、价格绝对容差、SMA/RSI/KDJ/MACD 边界）。
+- 单元测试：**64/64**（超时纪律 6、区间扫描 4、数据语义 22、架构 14、口径与抽取不变量 15：PE 标签不串口径、跨口径不比较、信号裁决、回撤定窗、EMA 收敛、结果信封、num 严格化、hfq/qfq 一致、breakout 字段、年月/括注不误判、区间收益不误判、亏损 PE 封顶、claims 单位/区间/全角、日期与同比分类、价格绝对容差、SMA/RSI/KDJ/MACD 边界）。
 - 行为用例：`node scripts/verify-cases.mjs`（23 条真值/伪造用例，需本地行情与网络）。
 - 组合配置：两行均为 `active`（`include:tdx-bridge` → `dsh-tdx`，`include:preset-tdx-analyst` → `@deepseek-ai/dsh-agent-preset`）。
 - 迁移：旧的两个 bundle 已从 profile 移除，`node_modules` 悬空链接已清理，仅保留 `dsh-tdx`。

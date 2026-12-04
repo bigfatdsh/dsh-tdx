@@ -872,5 +872,63 @@ test('SMA/RSI/KDJ survive nulls and flat series', async () => {
   assert.ok(Math.abs(m.hist[33]) < 0.01, `hist at 33 should be 0, got ${m.hist[33]}`)
 })
 
+test('block file names accept TDX special characters and reject traversal', async () => {
+  const { safeBlkPath, BLOCK_RECORD_SIZE, BLOCK_NAME_SIZE, BLOCK_FILE_SIZE } = await import('../lib/tdx/blocks.js')
+  const { listBlocks } = await import('../lib/tdx/blocks.js')
+  for (const name of ['60%', 'XH30~', 'A.B', 'X@1', 'A#B', 'A&B', 'A$B', 'A!B', 'A+B', 'S(1)']) {
+    assert.ok(safeBlkPath('C:/tdx/T0002/blocknew', name).endsWith(`${name}.blk`), `${name} should be accepted`)
+  }
+  for (const bad of ['..', '../x', 'a/b', 'a\\b', '', 'x'.repeat(21), 'a b']) {
+    assert.throws(() => safeBlkPath('C:/tdx/T0002/blocknew', bad), `${JSON.stringify(bad)} should be rejected`)
+  }
+  // A synthetic cfg with the real-world names must list as existing, not missing.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tdx-blocks-'))
+  const blocknew = path.join(tmp, 'T0002', 'blocknew')
+  fs.mkdirSync(blocknew, { recursive: true })
+  const records = ['60%', 'XH30~']
+  const cfg = Buffer.alloc(BLOCK_RECORD_SIZE * records.length)
+  records.forEach((file, index) => {
+    const off = index * BLOCK_RECORD_SIZE
+    Buffer.from(`板块${index}`, 'ascii').copy(cfg, off, 0, BLOCK_NAME_SIZE)
+    Buffer.from(file, 'ascii').copy(cfg, off + BLOCK_NAME_SIZE, 0, BLOCK_FILE_SIZE)
+    fs.writeFileSync(path.join(blocknew, `${file}.blk`), '1600000\r\n0000001\r\n', 'utf8')
+  })
+  fs.writeFileSync(path.join(blocknew, 'blocknew.cfg'), cfg)
+  const listed = listBlocks(tmp)
+  assert.equal(listed.blocks.length, 2)
+  assert.equal(listed.warnings.length, 0, listed.warnings.join(';'))
+  assert.deepEqual(listed.blocks.map(b => [b.file, b.exists, b.count]), [['60%', true, 2], ['XH30~', true, 2]])
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+test('total liabilities uses the identity, never current+long-term as total', async () => {
+  const { totalLiabilities, debtRatio } = await import('../lib/analysis/balance.js')
+  assert.equal(totalLiabilities({ balance: { TOTAL_LIABILITIES: 9.6e12 } }).value, 9.6e12)
+  const derived = totalLiabilities({ balance: { TOTAL_ASSETS: 10.45e12, TOTAL_EQUITY: 0.846e12 } })
+  assert.ok(Math.abs(derived.value - 9.604e12) < 1e6)
+  assert.equal(derived.approximate, false)
+  const nativeDerived = totalLiabilities({ native: { zongzichan: 10.45e12, jingzichan: 0.84e12, liudongfuzhai: 0, changqifuzhai: 6.7e9 } })
+  assert.ok(nativeDerived.value > 9e12, 'native assets-equity must win over the tiny current+long-term sum')
+  const approx = totalLiabilities({ native: { liudongfuzhai: 1e9, changqifuzhai: 6.7e9 } })
+  assert.equal(approx.approximate, true)
+  assert.equal(Math.round(debtRatio({ balance: { TOTAL_ASSETS: 10.45e12, TOTAL_EQUITY: 0.846e12 } })), 92)
+})
+
+test('datacenter valuation rows map PE/PB/market cap with the right market', async () => {
+  const { normalizeValuationRow } = await import('../lib/providers/eastmoney.js')
+  const bj = normalizeValuationRow({ SECURITY_CODE: '920001', SECUCODE: '920001.BJ', SECURITY_NAME_ABBR: '北交所股', BOARD_NAME: '软件开发', TOTAL_MARKET_CAP: 123, CLOSE_PRICE: 10.5, CHANGE_RATE: 1.2, PE_TTM: 22.5, PB_MRQ: 3.1, TRADE_DATE: '2026-12-03 00:00:00' })
+  assert.equal(bj.market, 2)
+  assert.equal(bj.pe, 22.5)
+  assert.equal(bj.peTtm, 22.5)
+  assert.equal(bj.pb, 3.1)
+  assert.equal(bj.industry, '软件开发')
+  assert.equal(bj.asOf, '2026-12-03T15:00:00+08:00')
+  const loss = normalizeValuationRow({ SECURITY_CODE: '600000', SECUCODE: '600000.SH', PE_TTM: -3.2, PB_MRQ: -0.5 })
+  assert.equal(loss.market, 1)
+  assert.equal(loss.pe, -3.2, 'negative PE is a real value, not null')
+  assert.equal(loss.pb, -0.5)
+  assert.equal(normalizeValuationRow({ SECURITY_CODE: 'bad' }), null)
+})
+
 await run()
 console.log(`\n${passed} unit tests passed`)
