@@ -9,7 +9,7 @@
 ## 本地运行
 
 ```powershell
-npm test                 # 61 项单元测试（离线）
+npm test                 # 64 项单元测试（离线）
 npm run selfcheck        # 29 项静态/架构/无损 JSON/UI P/Invoke 检查
 npm run verify:cases     # 24 条 tdx_verify 真值/伪造行为用例（需要行情与网络）
 npm run smoke:live       # 结构冒烟 + 实时行情 + 并发 + 区间扫描
