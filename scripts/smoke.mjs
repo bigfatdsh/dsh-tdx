@@ -139,7 +139,7 @@ async function main () {
       if (result?.ok === false) throw new Error(result?.error?.message || 'quote returned ok=false')
       const rows = result?.quotes ?? []
       if (!rows.length) throw new Error('quote returned no rows')
-      const sample = rows.map(row => `${row.code} ${row.price}`).join(', ')
+      const sample = rows.map(row => `${row.market === 1 ? 'SH' : row.market === 2 ? 'BJ' : 'SZ'}${row.code} ${row.price}`).join(', ')
       ok('live: tdx_quote', sample)
     } catch (error) { fail('live: tdx_quote', error) }
   }

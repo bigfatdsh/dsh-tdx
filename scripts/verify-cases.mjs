@@ -61,12 +61,17 @@ const rowLatest = moutaiFinance?.eastmoney?.latest
 const icbcDetail = await detailOf('601398')
 
 const yi = v => (v / 1e8).toFixed(2)
+// Caliber wording: `performance.revenue` is 营业总收入 and `performance.netProfit`
+// is 归母净利润. `tdx_verify` compares 营业收入 / 净利润 against the income
+// statement (营业收入 = 营业总收入 − 利息净收入等, 净利润 = 利润总额 − 所得税), so a
+// draft that labels the performance-table figure as 营业收入 / 净利润 is a caliber
+// error. The two PASS cases below therefore name the caliber they use.
 const cases = [
   // expected PASS
   { name: '当日涨跌幅正确', draft: `贵州茅台（600519）涨跌幅 ${moutai.pct.toFixed(2)}%。不构成投资建议。`, want: 'pass' },
   { name: '同比涨幅正确', draft: `贵州茅台（600519）2026 三季报营业收入同比上涨 ${rowLatest.revenueYoY.toFixed(2)}%。不构成投资建议。`, want: 'pass' },
-  { name: '中报净利润正确', draft: `贵州茅台（600519）2026 中报净利润 ${yi(row2026H1.netProfit)} 亿元。不构成投资建议。`, want: 'pass' },
-  { name: '历史年报营收正确', draft: `贵州茅台（600519）2024 年营业收入 ${yi(row2024.revenue)} 亿元。不构成投资建议。`, want: 'pass' },
+  { name: '中报归母净利润正确', draft: `贵州茅台（600519）2026 中报归母净利润 ${yi(row2026H1.netProfit)} 亿元。不构成投资建议。`, want: 'pass' },
+  { name: '历史年报营业总收入正确', draft: `贵州茅台（600519）2024 年营业总收入 ${yi(row2024.revenue)} 亿元。不构成投资建议。`, want: 'pass' },
   { name: '流通市值正确', draft: `工商银行（601398）流通市值 ${(icbcDetail.floatMarketCap / 1e12).toFixed(2)} 万亿元。不构成投资建议。`, want: 'pass' },
   { name: '总市值正确', draft: `贵州茅台（600519）总市值 ${(moutaiDetail.marketCap / 1e12).toFixed(2)} 万亿元。不构成投资建议。`, want: 'pass' },
   { name: '无风险利率不是承诺', draft: `贵州茅台（600519）估值以无风险利率 2.5% 折现。不构成投资建议。`, want: 'pass' },

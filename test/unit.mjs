@@ -601,7 +601,7 @@ test('pool.exec hands the abort signal to the operation', async () => {
 
 test('config clamps hand-edited values instead of propagating NaN', () => {
   const config = new Config({ screenConcurrency: 'abc', screenMaxCandidates: 'x', serverPort: 'oops' })
-  assert.equal(config.screenConcurrency, 6)
+  assert.equal(config.screenConcurrency, 10)
   assert.equal(config.screenMaxCandidates, 600)
   assert.equal(config.serverPort, 7709)
   assert.equal(Number.isFinite(config.screenConcurrency), true)
@@ -721,8 +721,11 @@ test('tool results always carry the same envelope', () => {
   const failure = normalizeEnvelope({ ok: false, error: { code: 'TDX_X', message: 'boom' } })
   assert.equal(failure.ok, false)
   assert.equal(failure.degraded, true)
+  assert.equal(failure.source, 'none')
   const explicit = normalizeEnvelope({ ok: true, degraded: false, warnings: [] })
   assert.equal(explicit.degraded, false)
+  assert.equal(explicit.source, null)
+  assert.equal(normalizeEnvelope({ ok: true, source: 'tdx' }).source, 'tdx')
 })
 
 test('num() never coerces null/true/blank into 0 or 1', () => {

@@ -11,7 +11,7 @@
         serverPort: 7709
         preferredProvider: tdx
         screenMaxCandidates: 600
-        screenConcurrency: 6
+        screenConcurrency: 10
         logLevel: info
     - id: preset-tdx-analyst
       name: '@deepseek-ai/dsh-agent-preset'
@@ -38,7 +38,7 @@
                 5. **Compliance.** No guaranteed returns, “必涨/稳赚/无风险”, insider information, market manipulation, or personalized suitability claims. Always include “研究参考，不构成投资建议”。
                 6. **Write safety.** Before `tdx_block` create/add/remove/replace/rename/delete, use `action=list/show` and `dryRun=true` to verify the target. Bulk changes need an explicit preview. Never delete the last block. If TDX is running, report that the client may need a restart; do not claim the UI updated until verified.
                 7. **UI safety.** Before sending keys, take/remember a screenshot to confirm the foreground TDX window. Do not send destructive shortcuts. Only open http(s) URLs.
-                8. **Scope honesty.** The bridge covers Shanghai/Shenzhen/Beijing A-shares, indices and ETF/fund quotes. Hong Kong, US and futures belong to TDX extended market 7727 and are out of scope; say so and offer the client/browser path.
+                8. **Scope honesty.** The bridge covers Shanghai/Shenzhen/Beijing A-shares; indices are for market context and relative strength only. ETFs, funds, convertible bonds, bonds, repos and B-shares are out of scope and are rejected with `INVALID_CODE` — say so instead of quoting their prices. Hong Kong, US and futures belong to TDX extended market 7727 and are out of scope; say so and offer the client/browser path.
 
                 ## Standard workflow
 

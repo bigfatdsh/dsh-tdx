@@ -29,5 +29,15 @@ export function apply (ctx) {
       + '请先在 Plugins 中安装/启用 dsh-tdx；若刚安装或刚升级，请重启一次 DSH 让新 bundle 激活后再选择本预设。',
     )
   }
-  ctx.effect(() => ctx.tools.restrict({ allow: TDX_TOOLS }))
+  const restrict = () => ctx.tools.restrict({ allow: TDX_TOOLS })
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(restrict)
+    return
+  }
+  // Hosts without ctx.effect (older runtimes, test harnesses) used to crash
+  // the preset. The restriction is the whole point of the policy, so apply it
+  // now instead of deferring it to teardown, and undo it on dispose if the
+  // tools service hands back a disposer.
+  const undo = restrict()
+  if (typeof undo === 'function' && typeof ctx.on === 'function') ctx.on('dispose', undo)
 }

@@ -76,11 +76,39 @@ function Ensure-Restored([IntPtr]$hWnd) {
   return $wasMinimized
 }
 
-function Focus-Tdx([IntPtr]$hWnd) {
+function Test-Foreground([IntPtr]$hWnd) {
+  return [TdxUiNative]::GetForegroundWindow() -eq $hWnd
+}
+
+function Focus-Tdx([IntPtr]$hWnd, [int]$ProcessId) {
   [void][TdxUiNative]::ShowWindow($hWnd, 9)
   Start-Sleep -Milliseconds 200
   [void][TdxUiNative]::SetForegroundWindow($hWnd)
   Start-Sleep -Milliseconds 250
+  if (-not (Test-Foreground $hWnd)) {
+    # Windows refuses a foreground steal from a background process right after
+    # user input; going through the shell usually succeeds.
+    try {
+      $shell = New-Object -ComObject WScript.Shell
+      [void]$shell.AppActivate($ProcessId)
+    } catch { }
+    Start-Sleep -Milliseconds 300
+  }
+}
+
+function Fail([string]$Reason, [int]$Code = 1, [hashtable]$Extra = @{}) {
+  $payload = @{ ok = $false; error = $Reason }
+  foreach ($key in $Extra.Keys) { $payload[$key] = $Extra[$key] }
+  $payload | ConvertTo-Json -Compress -Depth 5
+  exit $Code
+}
+
+function Fail-NotForeground([IntPtr]$hWnd, [int]$ProcessId) {
+  $fg = [TdxUiNative]::GetForegroundWindow()
+  Fail 'TdxW.exe is not the foreground window' 4 @{
+    running = $true; pid = $ProcessId; hwnd = $hWnd.ToInt64()
+    foregroundHwnd = $fg.ToInt64(); foregroundTitle = (Get-WindowTitle $fg)
+  }
 }
 
 function Capture-Window([IntPtr]$hWnd, [string]$Path, [switch]$RestoreForCapture) {
@@ -125,20 +153,41 @@ function Capture-Window([IntPtr]$hWnd, [string]$Path, [switch]$RestoreForCapture
   return @{ path = $Path; width = $w; height = $h; mode = $mode; wasMinimized = $wasMinimized; remiminized = ($wasMinimized -and -not $KeepRestored) }
 }
 
+# clipboard and open never touch the TDX window, so a running client must not
+# be a precondition for them.
+if ($Action -eq 'clipboard') {
+  if ($ClipboardText) {
+    Set-Clipboard -Value $ClipboardText
+    @{ ok = $true; action = 'set'; length = $ClipboardText.Length } | ConvertTo-Json -Compress
+  } else {
+    $text = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+    if ($null -eq $text) { $text = '' }
+    @{ ok = $true; action = 'get'; text = $text; length = $text.Length } | ConvertTo-Json -Compress -Depth 3
+  }
+  exit 0
+}
+
+if ($Action -eq 'open') {
+  if (-not $Url) { Fail 'Url is required' 4 }
+  if ($Url -notmatch '^https?://') { Fail 'Only http(s) URLs are accepted by this helper' 4 }
+  Start-Process $Url | Out-Null
+  @{ ok = $true; opened = $Url; target = 'default-browser' } | ConvertTo-Json -Compress
+  exit 0
+}
+
 $proc = Get-TdxProcess
 if (-not $proc) {
-  @{ ok = $false; running = $false; error = 'TdxW.exe is not running' } | ConvertTo-Json -Compress
-  exit 2
+  Fail 'TdxW.exe is not running' 2 @{ running = $false }
 }
 $hWnd = [IntPtr]$proc.MainWindowHandle
 if ($hWnd -eq [IntPtr]::Zero) {
-  @{ ok = $false; running = $true; error = 'TdxW.exe has no main window'; pid = $proc.Id } | ConvertTo-Json -Compress
-  exit 3
+  Fail 'TdxW.exe has no main window' 3 @{ running = $true; pid = $proc.Id }
 }
 [void][TdxUiNative]::SetProcessDPIAware()
 $fg = [TdxUiNative]::GetForegroundWindow()
 $foreground = $fg -eq $hWnd
 
+try {
 switch ($Action) {
   'status' {
     $rect = New-Object TdxUiNative+RECT
@@ -152,21 +201,25 @@ switch ($Action) {
     } | ConvertTo-Json -Compress -Depth 5
   }
   'screenshot' {
-    if (-not $OutputPath) { throw 'OutputPath is required' }
+    if (-not $OutputPath) { Fail 'OutputPath is required' 4 }
     $restore = -not $KeepRestored
     $info = Capture-Window $hWnd $OutputPath -RestoreForCapture:$restore
     @{ ok = $true; running = $true; pid = $proc.Id; hwnd = $hWnd.ToInt64(); title = Get-WindowTitle $hWnd; minimized = [TdxUiNative]::IsIconic($hWnd); foreground = ([TdxUiNative]::GetForegroundWindow() -eq $hWnd); screenshot = $info } | ConvertTo-Json -Compress -Depth 5
   }
   'focus' {
     $wasMinimized = [TdxUiNative]::IsIconic($hWnd)
-    Focus-Tdx $hWnd
-    @{ ok = $true; focused = $true; wasMinimized = $wasMinimized; title = Get-WindowTitle $hWnd } | ConvertTo-Json -Compress
+    Focus-Tdx $hWnd $proc.Id
+    # `focus` only means something if the window really owns the foreground.
+    if (-not (Test-Foreground $hWnd)) { Fail-NotForeground $hWnd $proc.Id }
+    @{ ok = $true; focused = $true; foreground = $true; wasMinimized = $wasMinimized; title = Get-WindowTitle $hWnd } | ConvertTo-Json -Compress
   }
   'keys' {
-    if (-not $Keys) { throw 'Keys is required' }
-    if ($Keys.Length -gt 200) { throw 'Keys is too long' }
+    if (-not $Keys) { Fail 'Keys is required' 4 }
+    if ($Keys.Length -gt 200) { Fail 'Keys is too long' 4 }
     $wasMinimized = [TdxUiNative]::IsIconic($hWnd)
-    Focus-Tdx $hWnd
+    Focus-Tdx $hWnd $proc.Id
+    # SendKeys goes to whatever owns the foreground: never send blindly.
+    if (-not (Test-Foreground $hWnd)) { Fail-NotForeground $hWnd $proc.Id }
     $shell = New-Object -ComObject WScript.Shell
     $shell.SendKeys($Keys)
     Start-Sleep -Milliseconds 450
@@ -175,23 +228,7 @@ switch ($Action) {
     }
     @{ ok = $true; sent = $Keys; wasMinimized = $wasMinimized; title = Get-WindowTitle $hWnd } | ConvertTo-Json -Compress
   }
-  'clipboard' {
-    if ($ClipboardText) {
-      Set-Clipboard -Value $ClipboardText
-      @{ ok = $true; action = 'set'; length = $ClipboardText.Length } | ConvertTo-Json -Compress
-    } else {
-      $text = Get-Clipboard -Raw -ErrorAction SilentlyContinue
-      if ($null -eq $text) { $text = '' }
-      @{ ok = $true; action = 'get'; text = $text; length = $text.Length } | ConvertTo-Json -Compress -Depth 3
-    }
-  }
-  'open' {
-    if (-not $Url) { throw 'Url is required' }
-    if ($Url -match '^https?://') {
-      Start-Process $Url | Out-Null
-      @{ ok = $true; opened = $Url; target = 'default-browser' } | ConvertTo-Json -Compress
-    } else {
-      throw 'Only http(s) URLs are accepted by this helper'
-    }
-  }
+}
+} catch {
+  Fail 'unexpected helper failure' 1 @{ detail = $_.Exception.Message }
 }

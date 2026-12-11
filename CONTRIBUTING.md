@@ -9,9 +9,12 @@
 ## 本地运行
 
 ```powershell
-npm test                 # 64 项单元测试（离线）
+npm test                 # 单元测试 64 项 + 四套离线回归（verify/chart/contracts/providers）
+npm run test:blocks      # 板块写入安全 86 项（假通达信目录，仅 Windows）
 npm run selfcheck        # 29 项静态/架构/无损 JSON/UI P/Invoke 检查
-npm run verify:cases     # 24 条 tdx_verify 真值/伪造行为用例（需要行情与网络）
+npm run verify:cases     # 23 条 tdx_verify 真值/伪造行为用例（需要行情与网络；换手率证据缺失时第 24 条自动跳过）
+npm run verify:adversarial   # 171 条冻结证据对抗用例（离线、确定性）
+npm run chart:geometry   # 90 图几何矩阵（需要原生 7709 行情）
 npm run smoke:live       # 结构冒烟 + 实时行情 + 并发 + 区间扫描
 npm run evaluate         # 发布门禁：按评分维度自检，< 90 分返回非 0
 ```
@@ -26,7 +29,8 @@ npm run evaluate         # 发布门禁：按评分维度自检，< 90 分返回
 4. **写盘必须可回滚**：备份 → 原子写 → 读回校验 → 失败自动恢复；不覆盖未被配置登记的
    `.blk`；执行前先 `dryRun`。
 5. **新增解析规则必须带用例**：`test/unit.mjs` 覆盖纯逻辑，`scripts/verify-cases.mjs`
-   覆盖"必须 pass"和"必须 fail"两类真实文本。
+   覆盖"必须 pass"和"必须 fail"两类真实文本，`scripts/verify-adversarial.mjs` 用冻结证据
+   覆盖对抗样本；图表与板块改动分别跑 `scripts/chart-geometry.mjs` 与 `test/blocks-extra.mjs`。
 
 ## 提交前
 

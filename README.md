@@ -1,9 +1,10 @@
 # dsh-tdx（通达信一体化插件）
 
-> 当前版本：**0.17.0**（升级后必须重启 DSH 才生效）
+> 当前版本：**0.18.0**（升级后必须重启 DSH 才生效）
 >
 > 适配范围：**A 股股票**（沪深主板/创业板/科创板/北交所）。指数仅用于市场环境与相对强弱，
-> 可转债、基金/ETF、B 股等非股票品种不在本插件的数据口径内。
+> 可转债、基金/ETF、债券、国债逆回购、B 股等非股票品种不在本插件的数据口径内，
+> `tdx_quote` / `tdx_analyze` / `tdx_kline` / `tdx_chart` 会以 `INVALID_CODE` 显式拒绝，而不是返回口径错误的价格。
 
 Windows 通达信（TDX）与 DeepSeek Harness 的**单 bundle** 桥接插件：一个包同时提供
 **桥接工具**与**专用 Agent 预设**，两者共享同一份 `lib/`，不再需要两个互相依赖的插件包。
@@ -21,7 +22,7 @@ bundle `dsh-tdx`，但预设与工具的生命周期依旧彼此独立（工具�
 1. **读**：原生 7709 行情、日/周/月/分钟 K 线、TDX 财务快照、F10 公司资料；东方财富全市场快照与三大报表；雪球行情/财务指标。
 2. **写**：读取/创建/增删改通达信自定义板块（`T0002/blocknew`），自动备份、原子写入、回读校验、操作日志。
 3. **控**：Windows 端通达信窗口状态、PrintWindow 截图、聚焦、SendKeys、剪贴板、浏览器打开雪球页面。
-4. **自检**：`tdx_verify` 把草稿中的代码、名称、日期与关键数字同刚取得的证据核对；不一致返回 FAIL，阻止错误数字交付。
+4. **自检**：`tdx_verify` 把草稿中的代码、名称、日期与关键数字同刚取得的证据按口径核对；不一致返回 FAIL，抽不到证据或无法解析的声明返回 WARN 并说明原因（`strict=true` 时缺免责声明即 FAIL）。裸词「营业收入/营收」「净利润/净利」按两个口径任一命中并记录命中口径，显式限定词（营业总收入 / 归母净利润 / 扣非）只与同口径证据比对。
 5. **受控工作台**：`tdx-analyst` 预设把上述能力收进一个只读、无 shell、强制自检的研究员角色。
 
 ## 获取
@@ -64,7 +65,7 @@ v2 把两个包合并为一个。迁移只需三步：卸载两个旧 bundle、�
 | `tdx_analyze` | 多维评分、风险标记、关键价位、条件情景、图表 |
 | `tdx_block` | 板块 list/show/create/add/remove/replace/rename/delete，预演/备份/校验 |
 | `tdx_ui` | 窗口状态、PrintWindow 截图、聚焦、SendKeys、浏览器打开 |
-| `tdx_verify` | 交付前自检：数值 claim、代码/名称/日期、来源时效、合规措辞 |
+| `tdx_verify` | 交付前自检：数值 claim（按口径）、代码/名称/日期、归属、报告期、来源时效、合规措辞、免责声明 |
 | `tdx_chart` | 生成 K 线 + MA + 成交量 + MACD SVG |
 
 ## 历史区间扫描（`tdx_range`）
@@ -122,8 +123,8 @@ dsh-tdx/
 │  ├─ tools/             13 个模型工具（index.js 是工具清单的单一事实来源）
 │  ├─ skill.js           工作流技能正文
 │  └─ runtime.js         进程内运行态
-├─ scripts/              PowerShell UI/GBK 辅助 + selfcheck.mjs + smoke.mjs
-└─ test/unit.mjs         协议/指标/板块/校验单元测试
+├─ scripts/              PowerShell UI/GBK 辅助 + selfcheck.mjs + smoke.mjs + verify-cases.mjs + verify-adversarial.mjs + chart-geometry.mjs
+└─ test/                 unit.mjs（协议/指标/板块/校验）+ verify/chart/contracts/providers/blocks 五套回归
 ```
 
 设计约束（保持即可持续）：
@@ -138,7 +139,7 @@ dsh-tdx/
 | 问题 | 修复 |
 |---|---|
 | P0 报价身份错配（请求 `000016`/`113001` 却渲染 `600839 四川长虹`） | `nativeQuotes` 按**请求键**过滤响应记录；缺失代码进 `missing` 数组并在结果里单独列出，绝不占用主表 |
-| P1 指数被当个股取财报（`SH000001` → 平安银行财报） | `finance()` / `analyze()` 入口对 `isIndex` 抛 `TDX_INDEX_NO_FINANCE` / `TDX_INDEX_NO_ANALYSIS`；原生财务全 0 视为缺失，不参与比率与交叉核对 |
+| P1 指数被当个股取财报（`SH000001` → 平安银行财报） | `finance()` / `analyze()` 入口对 `isIndex` 抛 `TDX_INDEX_NO_FINANCE` / `TDX_INDEX_NO_ANALYSIS`；0.18.0 起工具层统一为 `INVALID_CODE`（指数没有财务报表）。原生财务全 0 视为缺失，不参与比率与交叉核对 |
 | P1 `isIndex` 市场无关（`000688`/`000016` 深市个股被判指数） | 改为 **market-scoped**：`000xxx`/`932xxx` 只在沪市、`399xxx` 只在深市、`899xxx` 只在北交所；深市 `000688`、`000016` 恢复原生 K 线 |
 | P1 复权口径错标（`hfq` 实为 qfq、周/月 qfq 实为不复权） | 实现真正的 `hfq`（按事件后向缩放）与**先复权再聚合**的周/月序列；`result.adjust` 写实际生效口径，失败时降级为 `none` + `degraded` |
 | P1 自检误杀/漏放 | claim 单位归一（亿/万/千/元、`-1.59%` 字符串）、名称反解比对（`工商银行（600000）` 会报 NAME_MISMATCH）、代码提取忽略金额数字、合规措辞去重并附原文 |
@@ -159,9 +160,25 @@ dsh-tdx/
 | **连接阶段可取消** | `TdxConnection.connect({signal})` 全程接 abort，握手拥有**单一 deadline**（connect+INIT+AUTH 共享 `timeoutMs`），abort 立刻销毁 socket，不再留下半建连接占池槽 |
 | **结果信封** | 新增 `normalizeEnvelope()`：所有 13 个工具统一携带 `ok/degraded/warnings/asOf`，缺失字段在 `bridgeTool` 边界补齐；审计日志拆成 `ok`（是否产出结果）/`resultOk`（业务是否成功）/`verdict`/`threw`，`tdx_verify` 判 FAIL 不再被记成工具故障 |
 | **告警去重** | `tdx_verify` 对同一涨跌幅错误不再同时报 `CLAIM_MISMATCH` 与 `PCT_MISMATCH` |
-| **工具输出层** | `tdx_quote` 缺码告警统一为 `SH600001`（正文与 warnings 同源），**无法解析的代码不再被静默丢弃**（正文列"无法识别（已跳过）"、`rejected` 字段、warning 三处一致；全非法时仍返回 `INVALID_CODE`）；`tdx_range` 的 abort 改为抛可重试错误（不再把半复权结果当成功返回）；`tdx_finance` 银行毛利率显示 `—` 并注明"金融业无毛利率口径"；`tdx_research` 全分支补 `ok` 与 `warnings[]` |
-| **"本地代码表"口径** | 查清 `tdx_market` 5608 与 `tdx_range` 5638 的差异**不是笔误**：前者用严格 A 股号段，后者按 `assetType==='stock'`。差的 30 个文件是 27 个债券类（沪 530/551、深 201872 国债）+ 3 个号段缺口（深 302132 创业板新号段、沪 689009 CDR、深 399300 指数副本）。现统一为 `localCodeTable()` 单一口径（5608），并显式说明未计入的 30 个文件与本地日线截止日 |
+| **工具输出层** | `tdx_quote` 缺码告警统一为 `SH600001`（正文与 warnings 同源），**无法解析的代码不再被静默丢弃**（正文列"无法识别（已跳过）"、`rejected` 字段、warning 三处一致；全非法时仍返回 `INVALID_CODE`（0.18.0 起空 `codes` 是 `INVALID_ARGS`））；`tdx_range` 的 abort 改为抛可重试错误（不再把半复权结果当成功返回）；`tdx_finance` 银行毛利率显示 `—` 并注明"金融业无毛利率口径"；`tdx_research` 全分支补 `ok` 与 `warnings[]` |
+| **"本地代码表"口径** | 查清 `tdx_market` 5608 与 `tdx_range` 5638 的差异**不是笔误**：前者用严格 A 股号段，后者按 `assetType==='stock'`。差的 30 个文件是 27 个债券类（沪 530/551、深 201872 国债）+ 3 个号段缺口（深 302132 创业板新号段、沪 689009 CDR、深 399300 指数副本）。现统一为 `localCodeTable()` 单一口径（5608），并显式说明未计入的文件（0.18.0 起按号段分类后只剩 2 个：深 302132、沪 689009）与本地日线截止日 |
 | 工程面 | 单测 44 → **50 项**（新增 PE 标签、跨口径比较、信号裁决、回撤定窗、EMA 收敛、结果信封 6 项不变量）；`buildReport` 导出以便离线测试渲染文案 |
+
+## 0.18.0：交付门禁、图表几何、写入安全与数据源纪律（对应 0.16.0 第八轮测评）
+
+| 项 | 修复与实测 |
+|---|---|
+| **`tdx_verify` 96 条对抗用例只对 62 条** | `claims.js` 改为声明式字段表（41 个字段，正文与 `claims[]` 共用）；裸年份不再当区间窗口，任何跳过都产出 `WINDOW_SKIPPED` / `PERIOD_UNRESOLVED`；同比/环比独立成 changes 分支并绑定最近的指标词；报告期支持前三季度/上半年/一季度/Q1–4/单季并按候选集合命中；归属改用全量名称表反查、显式代码优先、指数别名不压代码；`strict=true` 时缺免责声明即 FAIL；未知 claim 字段 `INVALID_ARGS`。冻结证据对抗套件 **171/171**，硬假通过 0、硬假失败 0 |
+| **口径** | 营业总收入/营业收入、归母/净利润、PE(TTM)/动态/静态、总市值/流通市值各取各的证据；裸词「营业收入/营收」「净利润/净利」按两个口径任一命中并记录命中口径，显式限定词严格、缺口径只 WARN；容差按字段分级（价格绝对 0.01 元，比率/倍数/金额 1% 相对且不低于书写精度） |
+| **一次取消污染财报缓存 30 分钟** | 所有 provider 缓存写入点加 `signal.aborted` 守卫；`fetchReport` 取消即上抛；预取消直接 `TDX_ABORTED`，不取数、不降级、不写缓存；AbortError 中文化；`finance` 按「缺任一报表即降级」计算 `degraded`。实测「预取消 → 正常调用」3 轮均完整、`degraded=false`、无 aborted 残留 |
+| **图表** | MA/DIF/DEA 折线加 `<clipPath>` 裁剪到各自面板；y 轴仅在 ≤15% 蜡烛区间内为 MA 扩张；x 轴标签按 1.3× 标签宽抽稀并保留末根；y 刻度保证 ≥3；画布 640→660 给页脚留白；标题带市场前缀；ADX 改为标准 Wilder（±DM 与 TR 同一平滑），与独立实现逐点偏差 <1e-13 pp。90 图矩阵 **90/90** |
+| **写入安全** | 板块名 GBK 预检（不可表示即 `INVALID_BLOCK_NAME`、零写入）；冲突检测覆盖 cfg 与 `.blk`，并在原子 rename 前再做一次「最后一刻复检」；失败只恢复本次真正写过的文件，外部并发改动保留；`.tmp` 失败即清并预清扫；备份保留策略（每块最近 50 个且 30 天内，可配）；写入后逐条回读，缺码即回滚 |
+| **UI** | `open`/`clipboard` 不再要求 TdxW 运行；`focus`/`keys` 校验前台窗口必须是 TdxW，否则 `TDX_UI_NOT_FOREGROUND` 且不发任何按键；错误渲染输出 code / message / 修复建议 |
+| **参数契约** | `kline`/`range`/`chart`/`screen`/`finance`/`quote` 的越界与非法参数一律 `INVALID_ARGS` / `INVALID_CRITERIA` + 合法范围（不再静默钳制），并先校验后扫描（range 非法参数 24.5s → 3ms）；市场与代码不匹配给明确错误；`cleanCode` 拒绝 `600519abc` 这类尾随字符 |
+| **品种守卫** | `quote`/`analyze`/`kline`/`chart` 对 ETF/基金、可转债、债券、回购、B 股显式 `INVALID_CODE`；`analyze` 对指数同样拒绝；`market search` 仍可搜到但每行带 `assetType`；非法行情时间显示为「—」 |
+| **可观测性** | 所有结果（含失败）统一 `source`（失败为 `none`）；所有渲染统一带免责声明；`range` 计数自洽（扫描 = 有效 + 空/缺失 + 样本不足 + 无法统计，并给出 `unusable`）；`screen` 的「评分」改为 `rankPercentile`（排名百分位）并注明不可跨日/跨池比较；`finance` 缺值整行不渲染（不再有 `—%`），并给出口径标签与 `calibers` 字段 |
+| **性能** | 连接池默认 6→10（`screenConcurrency`）；`bars` 与除权事件并行取数，除权事件按 `market:code` 缓存 10 分钟；内存缓存 500 FIFO → 2000 LRU（600 候选下原先 100% miss）。screen momentum 约 12s → 约 6s |
+| **启动与路线** | 导入 `index.js` 不再建数据目录（数据目录只读也能加载）；skill 注册失败告警而非静默；`research routes` 目录扩到 43 条 |
 
 ## 0.17.0：板块文件名、银行负债与 datacenter 估值兜底
 
@@ -370,30 +387,37 @@ DSH 的工具超时是**协作式**的：`dsh-tool-call-timeout-policy` 只设�
 ## 自检（交付前运行）
 
 ```text
-node scripts/selfcheck.mjs      # 静态结构 + 架构不变量 + 无损 JSON + UI 桥接编译（27 项）
+node scripts/selfcheck.mjs      # 静态结构 + 架构不变量 + 无损 JSON + UI 桥接编译（29 项）
 node scripts/smoke.mjs          # mock ctx 挂载两半，验证注册与策略（4 项）
 node scripts/smoke.mjs --live   # 额外跑 tdx_doctor + tdx_quote
 node scripts/smoke.mjs --soak   # 12 个并发报价，验证连接池排队能排空而不是挂起
 node scripts/smoke.mjs --range  # 全市场 2020–2022 本地日线区间扫描（tdx_range 冒烟）
-node test/unit.mjs              # 50 项单元测试（超时纪律 6、区间扫描 4、数据语义 20、架构 14、口径不变量 6）
+node test/unit.mjs              # 64 项单元测试（协议解析 9、超时纪律 7、区间扫描 4、数据语义 24、口径与抽取不变量 20）
+node scripts/verify-cases.mjs   # 23 条真值/伪造行为用例（需本地行情与网络；换手率证据缺失时第 24 条自动跳过）
+node scripts/verify-adversarial.mjs   # 171 条冻结证据对抗用例（离线、确定性）
+node scripts/chart-geometry.mjs       # 90 图几何矩阵（原生协议取数，不依赖东财）
+node test/verify-extra.mjs && node test/chart-extra.mjs && node test/contracts-extra.mjs \
+  && node test/providers-extra.mjs && node test/blocks-extra.mjs   # 五套回归（blocks-extra 仅 Windows）
 ```
 
 `scripts/selfcheck.mjs` 会失败即退出非 0，可直接放进 CI 或升级前检查。
 
-## 本机验证（2026-11-29 合并后 / 23:15 超时修复后 / 23:55 区间扫描后）
+## 本机验证（0.18.0 合并后，2026-12-11）
 
 - `selfcheck`：**29/29** 通过（清单、双行 patch、工具 roster、策略派生、技能、模块语法、超时纪律、无损 JSON、UI 桥接编译、locale、icon）。
 - `smoke`：**4/4** 通过；`--live` 通过 `tdx_doctor`（20 项，含 `protocol.pool`）与 `tdx_quote`；`--range` 通过全市场 2020–2022 扫描。
-- `tdx_range`（本机）：5,787 个本地文件，5,050 只有效样本，读取 **65.2 MB**，**1.5–2.8 秒**完成；`livePrice` 开启时返回行按原生除权事件前复权并用实时价校准。
-- `--soak`：12 个并发报价全部返回，池排空（`inUse=0`、`queued=0`），无常驻队列。
-- 单元测试：**64/64**（超时纪律 6、区间扫描 4、数据语义 22、架构 14、口径与抽取不变量 15：PE 标签不串口径、跨口径不比较、信号裁决、回撤定窗、EMA 收敛、结果信封、num 严格化、hfq/qfq 一致、breakout 字段、年月/括注不误判、区间收益不误判、亏损 PE 封顶、claims 单位/区间/全角、日期与同比分类、价格绝对容差、SMA/RSI/KDJ/MACD 边界）。
-- 行为用例：`node scripts/verify-cases.mjs`（23 条真值/伪造用例，需本地行情与网络）。
+- 单元测试：**64/64**（协议解析 9、超时纪律 7、区间扫描 4、数据语义 24、口径与抽取不变量 20：PE 标签不串口径、跨口径不比较、信号裁决、回撤定窗、EMA 收敛、结果信封与 source、num 严格化、hfq/qfq 一致、breakout 字段、年月/括注不误判、区间收益不误判、亏损 PE 封顶、claims 单位/区间/全角、日期与同比分类、价格绝对容差、SMA/RSI/KDJ/MACD 边界）。
+- 行为用例：`node scripts/verify-cases.mjs`（23 条真值/伪造用例，需本地行情与网络；换手率证据缺失时第 24 条自动跳过）。
+- 对抗套件：`node scripts/verify-adversarial.mjs` **171/171** 期望判定完全一致，硬假通过 0、硬假失败 0，两次运行 JSON 逐字节一致。
+- 图表几何：`node scripts/chart-geometry.mjs` **90/90**（越界 0、压字 0、x 标签重叠 0、每图 y 刻度 ≥3）；ADX 与独立 Wilder 实现逐点偏差 < 1e-13 pp。
+- 回归套件：`verify-extra` 22、`chart-extra` 17、`contracts-extra` 20、`providers-extra` 14、`blocks-extra` 86。
+- 性能（本机）：quote 60 只 ~110ms、kline 250 根 ~70ms、finance ~0.2–1.2s、analyze ~1.2s、range 16 个月 ~2s、screen momentum ~6s（池 10、bars 与除权事件并行）。
 - 组合配置：两行均为 `active`（`include:tdx-bridge` → `dsh-tdx`，`include:preset-tdx-analyst` → `@deepseek-ai/dsh-agent-preset`）。
 - 迁移：旧的两个 bundle 已从 profile 移除，`node_modules` 悬空链接已清理，仅保留 `dsh-tdx`。
 
 ## 限制
 
-- 当前聚焦沪深京 A 股、指数、ETF/基金；港股/美股/期货走 TDX 扩展市场 7727，尚未接入。
+- 只适配沪深京 **A 股股票**；指数（`SH000001` 等）仅作市场环境与相对强弱。ETF/基金、可转债、债券、国债逆回购、B 股会被 `INVALID_CODE` 显式拒绝；港股/美股/期货走 TDX 扩展市场 7727，尚未接入。
 - 7709 是私有协议，服务器升级可能使原生源失效；`tdx_doctor` 会检测，插件显式降级到东方财富，不会静默给出错误数据。
 - 本地日线可能过期；K 线工具会用原生协议/东方财富补洞，回答中应注明本地数据截止日期。
 - 通达信运行期间写板块，文件已验证，但客户端可能需重启才显示；不要在旧客户端中再次保存旧板块。
